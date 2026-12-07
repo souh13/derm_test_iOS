@@ -619,12 +619,12 @@ function renderReveal(item, r, withVerdict) {
     box.append(line);
     if (s.quote) box.append(el("blockquote", {}, s.quote));
   });
-  if (!isPast && item && item.id && r.flagCategories) box.append(renderFlagBox(item, r));
+  if (item && item.id && r.flagCategories) box.append(renderFlagBox(item, r, isPast));
   return box;
 }
 
 // 新作問題の「不適切として報告」欄。報告した問題は出題から外れる(削除候補)。報告は取り消せる。
-function renderFlagBox(item, r) {
+function renderFlagBox(item, r, isPast) {
   var box = el("div", { class: "flagbox" });
   var cat = "";
   function labelOf(id) {
@@ -636,7 +636,7 @@ function renderFlagBox(item, r) {
     var f = r.myFlag;
     if (f && f.flag === 1) {
       box.append(el("div", {}, el("span", { class: "badge ng" }, "不適切として報告済み"),
-        el("span", { class: "muted" }, "理由: " + labelOf(f.category) + "。この問題は今後出題されません(削除候補)。")));
+        el("span", { class: "muted" }, "理由: " + labelOf(f.category) + (isPast ? "。過去問は出題され続けます(報告は点検用の印です)。" : "。この問題は今後出題されません(削除候補)。"))));
       if (f.comment) box.append(el("blockquote", {}, f.comment));
       var undo = el("button", { class: "sub", style: "margin-top:6px" }, "報告を取り消す");
       undo.addEventListener("click", async function () {
@@ -651,8 +651,14 @@ function renderFlagBox(item, r) {
       box.append(undo);
       return;
     }
-    var det = el("details", {}, el("summary", {}, "この問題を不適切として報告する(削除候補にする)"));
-    det.append(el("div", { class: "muted", style: "margin:6px 0" }, "理由を選んでください。報告した問題は今後出題されず、作問の改善に使われます。"));
+    var chk = el("input", { type: "checkbox", id: "flagchk", style: "width:20px;height:20px;margin-right:8px;vertical-align:middle" });
+    var chkLabel = el("label", { for: "flagchk", style: "cursor:pointer;font-size:15px" }, chk,
+      isPast ? "不適切問題として報告する(正答・問題文・図の誤り。修正案もコメントへ)" : "不適切問題として報告する(削除候補にする)");
+    var det = el("div", { hidden: true });
+    chk.addEventListener("change", function () { det.hidden = !chk.checked; });
+    det.append(el("div", { class: "muted", style: "margin:6px 0" }, isPast
+      ? "理由を選び、正しい答えや直し方をコメントに書いてください。過去問は出題され続け、あとで点検に使われます。"
+      : "理由を選んでください。報告した問題は今後出題されず、作問の改善に使われます。"));
     var chips = el("div", { class: "chips", style: "margin-bottom:10px" });
     (r.flagCategories || []).forEach(function (c) {
       var chip = el("button", { class: "chip", "aria-pressed": String(cat === c.id) }, c.label);
@@ -671,12 +677,12 @@ function renderFlagBox(item, r) {
       try {
         var res = await gs("submitFeedback", { qid: item.id, flag: 1, category: cat, comment: ta.value }, ident());
         r.myFlag = { flag: 1, category: res.category, comment: res.comment };
-        toast("報告しました。この問題は今後出題されません", true);
+        toast(isPast ? "報告しました" : "報告しました。この問題は今後出題されません", true);
         draw();
       } catch (e) { send.disabled = false; toast(e.message); }
     });
     det.append(chips, ta, send);
-    box.append(det);
+    box.append(chkLabel, det);
   }
   draw();
   return box;
