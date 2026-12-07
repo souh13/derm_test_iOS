@@ -3,8 +3,15 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>皮膚科専門医試験 演習</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="皮膚科演習">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#2b6cb0">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{
   --bg:#f4f6f9; --card:#ffffff; --fg:#1b2230; --muted:#667085; --line:#d8dee8;
@@ -21,7 +28,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none !important}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
-header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top));background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
 header h1{font-size:16px;margin:0;flex:1;min-width:150px}
 header .who{font-size:12px;color:var(--muted)}
 nav{display:flex;gap:4px}
@@ -81,6 +88,14 @@ th,td{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertic
 .daily{display:flex;gap:4px;align-items:flex-end;height:70px}
 .daily div{flex:1;background:var(--line);border-radius:3px 3px 0 0;position:relative;min-height:3px}
 .daily div i{position:absolute;left:0;right:0;bottom:0;background:var(--accent);border-radius:3px 3px 0 0}
+#qimgs figure{margin:0 0 12px}
+#qimgs img,.imgs img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:zoom-in}
+#qimgs figcaption,.imgs figcaption{font-size:12px;color:var(--muted);margin-top:3px}
+.imgs figure{margin:0 0 10px}
+.imgwarn{background:var(--ng-bg);color:var(--ng);border-radius:8px;padding:8px 12px;margin:8px 0;font-size:14px}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:30;overflow:auto;-webkit-overflow-scrolling:touch;padding:12px;text-align:center}
+.zoom img{max-width:none;width:min(1600px,250vw);height:auto;background:#fff}
+.zoom .x{position:sticky;top:0;float:right;background:#fff;color:#000;border:0;border-radius:999px;width:44px;height:44px;font-size:22px;cursor:pointer}
 input[type=text]{font:inherit;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);width:100%}
 </style>
 </head>
@@ -109,6 +124,11 @@ input[type=text]{font:inherit;padding:8px 10px;border:1.5px solid var(--line);bo
       <div class="row"><input type="text" id="name-input" maxlength="40" placeholder="例: haruna"><button class="sub" id="name-save">追加して開始</button></div>
     </div>
     <div class="card"><div class="row" id="summary-stats"></div></div>
+    <div class="card">
+      <h2>問題の種類</h2>
+      <div class="chips" id="kinds"></div>
+      <div class="muted" style="margin-top:6px" id="kind-note"></div>
+    </div>
     <div class="card">
       <h2>出題方法</h2>
       <div class="grid" id="modes"></div>
@@ -142,6 +162,7 @@ input[type=text]{font:inherit;padding:8px 10px;border:1.5px solid var(--line);bo
     <div class="progress"><i id="prog"></i></div>
     <div class="card">
       <div class="muted" id="qmeta"></div>
+      <div id="qimgs"></div>
       <div class="stem" id="qstem"></div>
       <div id="qchoices"></div>
       <button class="primary" id="submit" hidden>回答する</button>
@@ -171,7 +192,8 @@ input[type=text]{font:inherit;padding:8px 10px;border:1.5px solid var(--line);bo
 
 <script>
 "use strict";
-var S = { boot: null, quiz: null, mode: "new", origin: "mix", n: 10, chapters: [], years: [], name: "", code: "", codeOk: false, screen: "home" };
+var IMG_BASE = "https://souh13.github.io/derm_test_iOS/img/";   // 付図の置き場所(GitHub Pages の docs/img と同じ。末尾スラッシュ必須)
+var S = { boot: null, quiz: null, kind: "text", mode: "new", origin: "mix", n: 10, chapters: [], years: [], name: "", code: "", codeOk: false, screen: "home" };
 
 function el(tag, props) {
   var e = document.createElement(tag);
@@ -255,6 +277,16 @@ var MODES = [
 
 function renderHome() {
   var b = S.boot;
+  var nImg = b.image ? b.image.total : 0;
+  if (S.kind === "image" && !nImg) S.kind = "text";
+  var V = S.kind === "image" ? b.image : b;      // 画像問題は通常問題とは別に集計・出題する
+  var kinds = $("#kinds"); kinds.replaceChildren();
+  [{ id: "text", t: "通常問題", n: b.total - nImg }, { id: "image", t: "画像問題(付図あり)", n: nImg }].forEach(function (k) {
+    var c = el("button", { class: "chip", "aria-pressed": String(S.kind === k.id) }, k.t, el("small", {}, k.n + "問"));
+    c.addEventListener("click", function () { if (k.id === "image" && !nImg) { toast("画像問題はまだ登録されていません"); return; } S.kind = k.id; S.chapters = []; renderHome(); });
+    kinds.append(c);
+  });
+  $("#kind-note").textContent = S.kind === "image" ? "付図つきの問題だけを出題します(通常の出題には混ざりません)。画像は表示され次第、回答できます。" : "画像問題は含まれません。";
   $("#who").textContent = b.user;
   $("#summary-stats").replaceChildren(
     el("div", { class: "stat" }, el("div", { class: "v" }, b.answered + "/" + b.total), el("div", { class: "muted" }, "回答済み問題")),
@@ -268,14 +300,14 @@ function renderHome() {
     modes.append(btn);
   });
   var origins = $("#origins"); origins.replaceChildren();
-  var nPast = b.totalPast || 0, nNew = b.total - nPast;
+  var nPast = V.totalPast || 0, nNew = V.total - nPast;
   [{ id: "mix", t: "過去問と新作を混ぜる" }, { id: "past", t: "過去問のみ (" + nPast + "問)" }, { id: "new", t: "新作のみ (" + nNew + "問)" }].forEach(function (o) {
     var c = el("button", { class: "chip", "aria-pressed": String(S.origin === o.id) }, o.t);
     c.addEventListener("click", function () { S.origin = o.id; renderHome(); });
     origins.append(c);
   });
   var yearsBox = $("#years"); yearsBox.replaceChildren();
-  var ys = (b.years || []).map(function (y) { return y.year; });
+  var ys = (V.years || []).map(function (y) { return y.year; });
   S.years = S.years.filter(function (y) { return ys.indexOf(y) >= 0; });
   if (ys.length > 2) {
     var older = ys.slice(2);     // ys は新しい年度が先。直近2年を除いた年度
@@ -284,7 +316,7 @@ function renderHome() {
     pre.addEventListener("click", function () { S.years = isPreset ? [] : older.slice(); store("derm_years", JSON.stringify(S.years)); renderHome(); });
     yearsBox.append(pre);
   }
-  (b.years || []).forEach(function (y) {
+  (V.years || []).forEach(function (y) {
     var on = S.years.indexOf(y.year) >= 0;
     var chip = el("button", { class: "chip", "aria-pressed": String(on) }, y.year + "年", el("small", {}, y.count + "問"));
     chip.addEventListener("click", function () {
@@ -302,7 +334,7 @@ function renderHome() {
     counts.append(c);
   });
   var box = $("#chapters"); box.replaceChildren();
-  b.chapters.forEach(function (c) {
+  V.chapters.forEach(function (c) {
     var on = S.chapters.indexOf(c.chapter) >= 0;
     var chip = el("button", { class: "chip", "aria-pressed": String(on) }, chLabel(c.chapter),
       el("small", {}, c.accuracy === null ? c.total + "問" : pct(c.accuracy) + " / " + c.total + "問"));
@@ -313,7 +345,7 @@ function renderHome() {
     });
     box.append(chip);
   });
-  if (!b.chapters.length) box.append(el("span", { class: "muted" }, "問題が登録されていません。questions シートに問題を追加してください。"));
+  if (!V.chapters.length) box.append(el("span", { class: "muted" }, "問題が登録されていません。questions シートに問題を追加してください。"));
 }
 
 function ident() { return (S.code || "") + "\u0001" + (S.name || ""); }
@@ -394,7 +426,7 @@ $("#who").title = "タップして使う人を切り替え";
 $("#who").addEventListener("click", function () { S.name = ""; store("derm_name", ""); show("home"); loadBoot(); });
 
 // ---------------------------------------------------------------- 出題
-$("#start").addEventListener("click", function () { startQuiz({ mode: S.mode, origin: S.origin, n: S.n, chapters: S.chapters, years: S.years }); });
+$("#start").addEventListener("click", function () { startQuiz({ kind: S.kind, mode: S.mode, origin: S.origin, n: S.n, chapters: S.chapters, years: S.years }); });
 
 async function startQuiz(opts, presetItems) {
   loading(true);
@@ -410,7 +442,7 @@ async function startQuiz(opts, presetItems) {
 
 function renderQuestion() {
   var Q = S.quiz, item = Q.items[Q.idx];
-  Q.answered = false; Q.selected = []; Q.t0 = Date.now();
+  Q.answered = false; Q.selected = []; Q.t0 = Date.now(); Q.locked = false;
   $("#prog").style.width = (100 * Q.idx / Q.items.length) + "%";
   var meta = [(Q.idx + 1) + " / " + Q.items.length, chLabel(item.chapter)];
   if (item.topic) meta.push(item.topic);
@@ -429,13 +461,67 @@ function renderQuestion() {
   var instant = $("#instant").checked && item.nSelect === 1;
   $("#submit").hidden = instant;
   $("#submit").disabled = false;
+  renderImages(item);
+}
+
+// 付図の表示。全ての画像が読み込めるまで選択肢を無効にし、1枚でも読み込めなければ回答させない(図なしで答えてしまう事故を防ぐ)。
+function imgUrl(im) { return IMG_BASE + im.f + "?v=" + encodeURIComponent(im.h); }
+function zoomImage(url) {
+  var z = el("div", { class: "zoom" }, el("button", { class: "x", "aria-label": "閉じる" }, "×"), el("img", { src: url, alt: "拡大" }));
+  z.addEventListener("click", function () { z.remove(); });
+  document.body.append(z);
+}
+function imageList(images, cls) {
+  var wrap = el("div", { class: cls || "imgs" });
+  (images || []).forEach(function (im) {
+    var img = el("img", { src: imgUrl(im), alt: im.t || "図", loading: "eager" });
+    img.addEventListener("click", function () { zoomImage(imgUrl(im)); });
+    wrap.append(el("figure", {}, img, el("figcaption", {}, (im.t || "図") + "(タップで拡大)")));
+  });
+  return wrap;
+}
+function renderImages(item) {
+  var Q = S.quiz, box = $("#qimgs"); box.replaceChildren();
+  var images = item.images || [];
+  if (!images.length) return;
+  var pending = images.length, failed = 0, idx = Q.idx;
+  var lock = function (on) {
+    Q.locked = on;
+    choiceButtons().forEach(function (b) { b.disabled = on; });
+    $("#submit").disabled = on;
+  };
+  lock(true);
+  var wrap = el("div");
+  images.forEach(function (im) {
+    var img = el("img", { alt: im.t || "図" });
+    var done = function (ok) {
+      if (S.quiz !== Q || Q.idx !== idx) return;      // 次の問題に進んだ後の遅延イベントは無視
+      pending--; if (!ok) failed++;
+      if (pending > 0) return;
+      if (failed) {
+        box.append(el("div", { class: "imgwarn" }, "画像を読み込めませんでした。この問題は回答できません。通信を確認するか、次の問題へ進んでください。"));
+        var skip = el("button", { class: "sub" }, "この問題をスキップ");
+        skip.addEventListener("click", function () {      // 回答として記録せずに先へ進む
+          if (Q.idx >= Q.items.length - 1) { if (Q.results.length) showSummary(); else { show("home"); loadBoot(); } return; }
+          Q.idx += 1; renderQuestion(); window.scrollTo(0, 0);
+        });
+        box.append(skip);
+      } else lock(false);
+    };
+    img.addEventListener("load", function () { done(true); });
+    img.addEventListener("error", function () { done(false); });
+    img.addEventListener("click", function () { zoomImage(imgUrl(im)); });
+    img.src = imgUrl(im);
+    wrap.append(el("figure", {}, img, el("figcaption", {}, (im.t || "図") + "(タップで拡大)")));
+  });
+  box.append(wrap);
 }
 
 function choiceButtons() { return [].slice.call(document.querySelectorAll("#qchoices .choice")); }
 
 function onChoice(i) {
   var Q = S.quiz, item = Q.items[Q.idx];
-  if (Q.answered) return;
+  if (Q.answered || Q.locked) return;
   if (item.nSelect === 1) {
     Q.selected = [i];
   } else {
@@ -449,7 +535,7 @@ $("#submit").addEventListener("click", submit);
 
 async function submit() {
   var Q = S.quiz, item = Q.items[Q.idx];
-  if (Q.answered) return;
+  if (Q.answered || Q.locked) return;
   if (!Q.selected.length) { toast("選択肢を選んでください"); return; }
   Q.answered = true;
   $("#submit").disabled = true;
@@ -634,6 +720,7 @@ function showSummary() {
     head.addEventListener("click", function () {
       if (!detail.childNodes.length) {
         detail.append(el("div", { class: "muted" }, "あなたの回答: " + r.selected.map(function (x) { return r.item.labels[x]; }).join(", ")));
+        if ((r.item.images || []).length) detail.append(imageList(r.item.images));
         detail.append(renderReveal(r.item, r.reveal, true));
       }
       detail.hidden = !detail.hidden;
@@ -703,6 +790,7 @@ function renderStats(s) {
       if (!detail.childNodes.length) {
         try {
           var d = await gs("getQuestionDetail", r.qid, ident());
+          if ((d.question.images || []).length) detail.append(imageList(d.question.images));
           detail.append(el("div", { class: "stem", style: "font-size:15px" }, d.question.stem));
           d.question.choices.forEach(function (c, i) {
             detail.append(el("div", { class: "choice " + (d.answers.indexOf(i) >= 0 ? "correct" : ""), style: "cursor:default;min-height:0;padding:8px 12px" },
